@@ -1,11 +1,12 @@
-﻿using UnityEngine;
-using System.Collections;
+﻿using System.Collections;
+using UnityEngine;
+using UnityEngine.Events;
 
 public class CharacterController2D : MonoBehaviour
 {
     [Header("Movement Settings")]
     [SerializeField] private float m_JumpForce = 400f;
-    [Range(0, .3f)] [SerializeField] private float m_MovementSmoothing = .05f;
+    [Range(0, .3f)][SerializeField] private float m_MovementSmoothing = .05f;
     [SerializeField] private bool m_AirControl = false;
 
     [Header("Ability: Double Jump")]
@@ -30,29 +31,47 @@ public class CharacterController2D : MonoBehaviour
     private Vector3 m_Velocity = Vector3.zero;
     private Collider2D[] m_GroundColliders = new Collider2D[10];
 
+    [Header("Events")]
+    [Space]
+    public UnityEvent OnLandEvent;
+
+    [System.Serializable]
+    public class BoolEvent : UnityEvent<bool> { }
+    public BoolEvent OnCrouchEvent;
+
     private void Awake()
     {
         m_Rigidbody2D = GetComponent<Rigidbody2D>();
         m_ExtraJumps = m_DefaultExtraJumps;
+
+        if (OnLandEvent == null) OnLandEvent = new UnityEvent();
     }
 
     private void FixedUpdate()
     {
+        bool wasGrounded = m_Grounded;
         m_Grounded = false;
+
+        // Kiểm tra xem bán kính check ground có chạm vào Layer Ground không
         int count = Physics2D.OverlapCircleNonAlloc(m_GroundCheck.position, k_GroundedRadius, m_GroundColliders, m_WhatIsGround);
         for (int i = 0; i < count; i++)
         {
             if (m_GroundColliders[i].gameObject != gameObject)
             {
                 m_Grounded = true;
-                if (!m_IsDashing) m_ExtraJumps = m_DefaultExtraJumps;
+
+                // Nếu lượt trước ĐANG TRÊN KHÔNG (wasGrounded == false) mà lượt này CHẠM ĐẤT
+                if (!wasGrounded)
+                {
+                    OnLandEvent.Invoke(); // KÍCH HOẠT EVENT TIẾP ĐẤT Ở ĐÂY!
+                    if (!m_IsDashing) m_ExtraJumps = m_DefaultExtraJumps; // Reset lại số lần nhảy phụ
+                }
             }
         }
     }
 
     public void Move(float move, bool crouch, bool jump)
     {
-        // Nếu đang lướt thì không nhận thêm input di chuyển
         if (m_IsDashing) return;
 
         // Kích hoạt Dash bằng nút Crouch cũ
@@ -64,9 +83,8 @@ public class CharacterController2D : MonoBehaviour
 
         if (m_Grounded || m_AirControl)
         {
-            // Tính toán vận tốc (Đã sửa lỗi trùng tên biến targetVelocity)
-            Vector3 v_Target = new Vector2(move * 10f, m_Rigidbody2D.velocity.y);
-            m_Rigidbody2D.velocity = Vector3.SmoothDamp(m_Rigidbody2D.velocity, v_Target, ref m_Velocity, m_MovementSmoothing);
+            Vector3 v_Target = new Vector2(move * 10f, m_Rigidbody2D.linearVelocity.y);
+            m_Rigidbody2D.linearVelocity = Vector3.SmoothDamp(m_Rigidbody2D.linearVelocity, v_Target, ref m_Velocity, m_MovementSmoothing);
 
             if (move > 0 && !m_FacingRight) Flip();
             else if (move < 0 && m_FacingRight) Flip();
@@ -89,7 +107,7 @@ public class CharacterController2D : MonoBehaviour
     private void ExecuteJump()
     {
         m_Grounded = false;
-        m_Rigidbody2D.velocity = new Vector2(m_Rigidbody2D.velocity.x, 0);
+        m_Rigidbody2D.linearVelocity = new Vector2(m_Rigidbody2D.linearVelocity.x, 0);
         m_Rigidbody2D.AddForce(new Vector2(0f, m_JumpForce));
     }
 
@@ -99,10 +117,10 @@ public class CharacterController2D : MonoBehaviour
         m_IsDashing = true;
 
         float originalGravity = m_Rigidbody2D.gravityScale;
-        m_Rigidbody2D.gravityScale = 0f; // Không bị rơi khi đang lướt
+        m_Rigidbody2D.gravityScale = 0f;
 
         float dashDir = m_FacingRight ? 1f : -1f;
-        m_Rigidbody2D.velocity = new Vector2(dashDir * m_DashForce, 0f);
+        m_Rigidbody2D.linearVelocity = new Vector2(dashDir * m_DashForce, 0f);
 
         yield return new WaitForSeconds(m_DashTime);
 
